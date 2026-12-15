@@ -42,6 +42,7 @@ Retries apply to network errors, 5xx and 429 (`Retry-After` honoured, capped at 
 | `Replay\FileReplayer` | Delivers JSONL files of closed periods to the audit service |
 | `Enricher\EnricherInterface` | Adds context to events inside `log()` |
 | `AuditClientFactory`, `Config\AuditClientConfig` | Wiring and configuration |
+| `Http\AuditQueryClient`, `Query\AuditEventQuery`, `Query\AuditEventCollection` | Reading events: `GET /api/v1/events` with filters and cursor paging |
 | `Symfony\AuditFlushSubscriber` | Flushes on `kernel.terminate`, `console.terminate/error`, Messenger worker events |
 | `Symfony\RequestEventFactory` | Builder pre-filled with IP, User-Agent, `X-Request-ID` and the `audit_user_id` request attribute |
 
@@ -78,7 +79,8 @@ services:
               file_directory: '%kernel.project_dir%/var/audit'
               # optional: batch_size, file_rotation (daily|hourly), http_timeout, http_max_retries,
               # critical_timeout, critical_max_retries, queue_key, queue_max_size, queue_ttl,
-              # consumer_batch_size, replay_batch_size, replay_min_file_age, enricher_budget_ms
+              # consumer_batch_size, replay_batch_size, replay_min_file_age, enricher_budget_ms,
+              # query_timeout
 
     Turnkey\AuditClient\AuditClientFactory:
         autowire: true          # $config (AuditClientConfig) and $logger (LoggerInterface) by type
@@ -97,6 +99,9 @@ services:
 
     Turnkey\AuditClient\Replay\FileReplayer:
         factory: ['@Turnkey\AuditClient\AuditClientFactory', 'createFileReplayer']
+
+    Turnkey\AuditClient\Http\AuditQueryClient:
+        factory: ['@Turnkey\AuditClient\AuditClientFactory', 'createQueryClient']
 
     Turnkey\AuditClient\Symfony\AuditFlushSubscriber:
         autowire: true
@@ -179,6 +184,38 @@ This library only provides services `RedisQueueConsumer`, `FileReplayer` and you
 **RedisQueueConsumer** pops up to `consumer_batch_size` events (`RPOP key count`, oldest first) and POSTs them. When the service is unavailable the batch is pushed back to the tail (`RPUSH`, order preserved) and the command backs off (loop) or exits (cron). Permanently rejected events (4xx, `retryable=false`) are dropped with an error log. Multiple instances may run in parallel. If the process is killed between `RPOP` and delivery, that batch is lost.
 
 **FileReplayer** only touches files of closed periods (not today's/this hour's file, and not files modified within `replay_min_file_age` seconds). A file is claimed by `flock` + rename to `*.replaying`, progress is saved in `*.replaying.offset` after every delivered batch, and the file is deleted when complete — an interrupted replay resumes without re-sending delivered batches. Only one replayer runs at a time (`.replay.lock`).
+
+### 6. Reading events
+
+`AuditQueryClient::queryEvents()` calls `GET /api/v1/events` and returns one page as an `AuditEventCollection` of `AuditEvent` objects (newest first). The OAuth client needs the `aud:logs:read` scope. The `enabled` flag does not affect reading.
+
+```php
+use Turnkey\AuditClient\Query\AuditEventQuery;
+
+$query = new AuditEventQuery(
+    resourceType: 'contractor',                                  // "resource"
+    action: 'delete',
+    startDate: new \DateTimeImmutable('2026-12-01 00:00:00'),
+    endDate: new \DateTimeImmutable('2026-12-15 23:59:59'),      // inclusive, compared with the full timestamp
+    pageSize: 50,                                                // 1..1000, service default 100
+);                                                               // also: service, actor, outcome, clientId, cursor
+
+$page = $queryClient->queryEvents($query);
+foreach ($page as $event) {
+    $event->resourceType; $event->resourceId; $event->action; $event->timestamp; $event->contextData; // "metadata"
+}
+
+if ($page->nextCursor !== null) {
+    $next = $queryClient->queryEvents($query->withCursor($page->nextCursor));
+}
+```
+
+- `service` defaults to the configured `service_name`; pass `service:` to read another service.
+- Without dates the service searches the **current month only**; about 13 months are searchable, older events are archived.
+- Paging is forward-only (`nextCursor`); keep a stack of cursors for "previous". `hasMore` may be true with an empty next page when the total is a multiple of the page size. `totalCount` counts all matching events.
+- `contextData` is the stored `metadata`: the context the producer sent plus `service`, `client_uuid` and `authenticated_user_id` added by the service.
+- There is no `resource_id` filter in the audit service yet.
+- No retries: any failure throws `AuditQueryException` (`httpStatus`, `errorCode`/`errorDescription` from the service body, `isClientError()`, `isAuthError()`). Invalid filters throw `\InvalidArgumentException` before the request.
 
 ## Storage formats
 

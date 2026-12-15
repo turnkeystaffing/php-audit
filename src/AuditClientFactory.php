@@ -10,6 +10,7 @@ use Turnkey\AuditClient\Config\AuditClientConfig;
 use Turnkey\AuditClient\Consumer\RedisQueueConsumer;
 use Turnkey\AuditClient\Enricher\EnricherInterface;
 use Turnkey\AuditClient\Http\AuditHttpClient;
+use Turnkey\AuditClient\Http\AuditQueryClient;
 use Turnkey\AuditClient\Redis\AuditRedisClientInterface;
 use Turnkey\AuditClient\Replay\FileReplayer;
 use Turnkey\AuditClient\Writer\FileWriter;
@@ -24,6 +25,7 @@ use Turnkey\AuthClient\TokenProviderInterface;
  *                           critical events over HTTP only
  *  - createQueueConsumer(): drains the Redis queue (audit:consume-queue)
  *  - createFileReplayer():  delivers JSONL files (audit:replay)
+ *  - createQueryClient():   reads events (GET /api/v1/events)
  */
 final class AuditClientFactory
 {
@@ -88,6 +90,20 @@ final class AuditClientFactory
             $this->config->batchProfile,
             $this->config->replay,
             $this->logger,
+        );
+    }
+
+    /**
+     * The "enabled" flag only switches off writing: the query client is always available.
+     */
+    public function createQueryClient(): AuditQueryClient
+    {
+        return new AuditQueryClient(
+            $this->config->http,
+            $this->tokenProvider,
+            $this->http,
+            $this->logger,
+            $this->config->queryTimeout,
         );
     }
 
