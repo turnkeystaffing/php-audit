@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Turnkey\AuditClient\Http;
 
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Uid\NilUuid;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Turnkey\AuditClient\Config\HttpConfig;
@@ -17,9 +18,13 @@ use Turnkey\AuthClient\TokenProviderInterface;
 /**
  * Delivers events to the audit service:
  *  - a single event: POST {baseUrl}/api/v1/events with a bare EventDTO body. The service
- *    answers a duplicate event ID with 202 and that ID in event_ids, so a resend is accepted;
+ *    answers a duplicate event ID with 202 and that ID in event_ids, so a resend is accepted.
+ *    The event's request ID is sent as the X-Request-ID header (the same on every attempt), so the
+ *    service stores it in its request_id column. This covers every single-event send: logCritical()
+ *    and flush/replay/consume batches holding one event;
  *  - several events: POST {baseUrl}/api/v1/events/batch with {"events": [...]}. The batch
- *    endpoint omits duplicates from both event_ids and errors.
+ *    endpoint omits duplicates from both event_ids and errors. No X-Request-ID header: one header
+ *    cannot describe events with different request IDs, so the service generates request_id.
  *
  * Port of Go HTTPWriter.WriteBatch/doRequest:
  *  - a fresh bearer token is fetched on every attempt (picks up refreshed tokens between retries);
@@ -34,6 +39,7 @@ final readonly class AuditHttpClient
     private const int MAX_RESPONSE_BYTES = 1_048_576;
     private const int MAX_BACKOFF_MS = 5000;
     private const float HEALTH_TIMEOUT_SECONDS = 5.0;
+    private const string NIL_UUID = '00000000-0000-0000-0000-000000000000';
 
     /** @var \Closure(int): void */
     private \Closure $sleep;
@@ -79,6 +85,7 @@ final readonly class AuditHttpClient
 
         $single = count($events) === 1;
         $url = $single ? $this->config->eventUrl() : $this->config->batchUrl();
+        $extraHeaders = $single ? self::requestIdHeader($events[0]) : [];
 
         try {
             $body = json_encode(
@@ -114,7 +121,7 @@ final readonly class AuditHttpClient
             }
 
             try {
-                return $this->doRequest($url, $body, $token, $eventIds, $single, $profile);
+                return $this->doRequest($url, $body, $token, $eventIds, $single, $profile, $extraHeaders);
             } catch (DeliveryException $e) {
                 if (!$e->retryable) {
                     throw $e;
@@ -157,7 +164,8 @@ final readonly class AuditHttpClient
 
     /**
      * @param list<string> $eventIds
-     * @param bool         $single   the request went to the single-event endpoint
+     * @param bool                  $single       the request went to the single-event endpoint
+     * @param array<string, string> $extraHeaders added to the base headers (e.g. X-Request-ID)
      *
      * @throws DeliveryException
      */
@@ -168,6 +176,7 @@ final readonly class AuditHttpClient
         array $eventIds,
         bool $single,
         HttpDeliveryProfile $profile,
+        array $extraHeaders = [],
     ): DeliveryResult {
         try {
             $response = $this->httpClient->request('POST', $url, [
@@ -175,6 +184,7 @@ final readonly class AuditHttpClient
                     'Content-Type' => 'application/json',
                     'Accept' => 'application/json',
                     'Authorization' => 'Bearer ' . $token,
+                    ...$extraHeaders,
                 ],
                 'body' => $body,
                 'timeout' => $profile->timeoutSeconds,
@@ -275,6 +285,21 @@ final readonly class AuditHttpClient
         }
 
         return new DeliveryResult($acceptedIds, $rejected);
+    }
+
+    /**
+     * X-Request-ID for the single-event endpoint; none for a nil request ID.
+     *
+     * @return array<string, string>
+     */
+    private static function requestIdHeader(FinalAuditEvent $final): array
+    {
+        $requestId = $final->event->requestId;
+        if ($requestId instanceof NilUuid || $requestId->toRfc4122() === self::NIL_UUID) {
+            return [];
+        }
+
+        return ['X-Request-ID' => $requestId->toRfc4122()];
     }
 
     private function retryDelay(DeliveryException $lastError, HttpDeliveryProfile $profile, int $attempt): int
