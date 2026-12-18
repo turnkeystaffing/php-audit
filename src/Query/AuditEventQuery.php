@@ -11,6 +11,9 @@ use Turnkey\AuditClient\Support\Time;
 /**
  * Filters for GET /api/v1/events. Every filter is optional; null means "not filtered".
  *
+ * There is no service filter here: AuditQueryClient always restricts the request to the
+ * configured service name (HttpConfig::serviceName), which never changes between queries.
+ *
  * Audit service behaviour to keep in mind:
  *  - without startDate and endDate the service searches the current month only;
  *  - both bounds are inclusive and compared with the full timestamp, so for "the whole day"
@@ -24,7 +27,6 @@ final readonly class AuditEventQuery
     private const int MAX_STRING_LENGTH = 100;
 
     /**
-     * @param string|null                  $service      null: the client's own service name
      * @param string|null                  $resourceType sent as "resource"
      * @param Uuid|null                    $actor        user ID of the actor
      * @param Uuid|null                    $clientId     OAuth client that delivered the event
@@ -34,7 +36,6 @@ final readonly class AuditEventQuery
      * @throws \InvalidArgumentException
      */
     public function __construct(
-        public string|null $service = null,
         public string|null $resourceType = null,
         public string|null $action = null,
         public Uuid|null $actor = null,
@@ -45,7 +46,6 @@ final readonly class AuditEventQuery
         public int|null $pageSize = null,
         public string|null $cursor = null,
     ) {
-        self::assertString('service', $service);
         self::assertString('resource type', $resourceType);
         self::assertString('action', $action);
 
@@ -66,7 +66,6 @@ final readonly class AuditEventQuery
     public function withCursor(string|null $cursor): self
     {
         return new self(
-            $this->service,
             $this->resourceType,
             $this->action,
             $this->actor,
@@ -84,10 +83,9 @@ final readonly class AuditEventQuery
      *
      * @return array<string, string>
      */
-    public function toQueryParams(string $defaultService): array
+    public function toQueryParams(): array
     {
         $params = [
-            'service' => $this->service ?? $defaultService,
             'resource' => $this->resourceType,
             'action' => $this->action,
             'actor' => $this->actor?->toRfc4122(),

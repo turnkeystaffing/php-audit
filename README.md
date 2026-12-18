@@ -187,7 +187,7 @@ This library only provides services `RedisQueueConsumer`, `FileReplayer` and you
 
 ### 6. Reading events
 
-`AuditQueryClient::queryEvents()` calls `GET /api/v1/events` and returns one page as an `AuditEventCollection` of `AuditEvent` objects (newest first). The OAuth client needs the `aud:logs:read` scope. The `enabled` flag does not affect reading.
+`AuditQueryClient::getEvents()` calls `GET /api/v1/events` and returns one page as an `AuditEventCollection` of `AuditEvent` objects (newest first). The OAuth client needs the `aud:logs:read` scope. The `enabled` flag does not affect reading.
 
 ```php
 use Turnkey\AuditClient\Query\AuditEventQuery;
@@ -198,19 +198,19 @@ $query = new AuditEventQuery(
     startDate: new \DateTimeImmutable('2026-12-01 00:00:00'),
     endDate: new \DateTimeImmutable('2026-12-15 23:59:59'),      // inclusive, compared with the full timestamp
     pageSize: 50,                                                // 1..1000, service default 100
-);                                                               // also: service, actor, outcome, clientId, cursor
+);                                                               // also: actor, outcome, clientId, cursor
 
-$page = $queryClient->queryEvents($query);
+$page = $queryClient->getEvents($query);
 foreach ($page as $event) {
     $event->resourceType; $event->resourceId; $event->action; $event->timestamp; $event->contextData; // "metadata"
 }
 
 if ($page->nextCursor !== null) {
-    $next = $queryClient->queryEvents($query->withCursor($page->nextCursor));
+    $next = $queryClient->getEvents($query->withCursor($page->nextCursor));
 }
 ```
 
-- `service` defaults to the configured `service_name`; pass `service:` to read another service.
+- Every request is filtered by the configured `service_name`; it is not part of `AuditEventQuery` and cannot be changed per query.
 - Without dates the service searches the **current month only**; about 13 months are searchable, older events are archived.
 - Paging is forward-only (`nextCursor`); keep a stack of cursors for "previous". `hasMore` may be true with an empty next page when the total is a multiple of the page size. `totalCount` counts all matching events.
 - `contextData` is the stored `metadata`: the context the producer sent plus `service`, `client_uuid` and `authenticated_user_id` added by the service.

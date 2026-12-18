@@ -17,7 +17,8 @@ use Turnkey\AuthClient\TokenProviderInterface;
  * Reads events from the audit service: GET {baseUrl}/api/v1/events.
  *
  *  - requires the aud:logs:read scope for the client's OAuth credentials;
- *  - the service filter defaults to the configured service name;
+ *  - every request is filtered by the configured service name (HttpConfig::serviceName);
+ *    it is not part of AuditEventQuery and cannot be changed per query;
  *  - one request per call, no retries: every failure is an AuditQueryException;
  *  - redirects are never followed (prevents token leakage / SSRF).
  */
@@ -40,7 +41,7 @@ final readonly class AuditQueryClient
      *
      * @throws AuditQueryException
      */
-    public function queryEvents(AuditEventQuery $query = new AuditEventQuery()): AuditEventCollection
+    public function getEvents(AuditEventQuery $query = new AuditEventQuery()): AuditEventCollection
     {
         try {
             $token = $this->tokenProvider->getToken();
@@ -50,7 +51,7 @@ final readonly class AuditQueryClient
 
         try {
             $response = $this->httpClient->request('GET', $this->config->eventUrl(), [
-                'query' => $query->toQueryParams($this->config->serviceName),
+                'query' => [...$query->toQueryParams(), 'service' => $this->config->serviceName],
                 'headers' => [
                     'Accept' => 'application/json',
                     'Authorization' => 'Bearer ' . $token,

@@ -83,7 +83,7 @@ final class AuditClientFactoryTest extends TestCase
             ['http_code' => 200],
         ));
 
-        $collection = $this->factory(['enabled' => false, 'query_timeout' => 4], $http)->createQueryClient()->queryEvents();
+        $collection = $this->factory(['enabled' => false, 'query_timeout' => 4], $http)->createQueryClient()->getEvents();
 
         self::assertTrue($collection->isEmpty());
         self::assertCount(1, $http->requests);

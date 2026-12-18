@@ -12,16 +12,9 @@ use Turnkey\AuditClient\Query\AuditEventQuery;
 
 final class AuditEventQueryTest extends TestCase
 {
-    public function testEmptyQuerySendsOnlyDefaultService(): void
+    public function testEmptyQueryHasNoParams(): void
     {
-        self::assertSame(['service' => 'getnative'], (new AuditEventQuery())->toQueryParams('getnative'));
-    }
-
-    public function testExplicitServiceOverridesDefault(): void
-    {
-        $params = (new AuditEventQuery(service: 'billing'))->toQueryParams('getnative');
-
-        self::assertSame('billing', $params['service']);
+        self::assertSame([], (new AuditEventQuery())->toQueryParams());
     }
 
     public function testAllFiltersAreSerialized(): void
@@ -41,7 +34,6 @@ final class AuditEventQueryTest extends TestCase
         );
 
         self::assertSame([
-            'service' => 'getnative',
             'resource' => 'contractor',
             'action' => 'delete',
             'actor' => '0190a8e2-11aa-7c3d-8e4f-2b6a9c1d0e7f',
@@ -51,14 +43,14 @@ final class AuditEventQueryTest extends TestCase
             'end_date' => '2026-12-15T23:59:59.000000Z',
             'page_size' => '50',
             'cursor' => 'abc==',
-        ], $query->toQueryParams('getnative'));
+        ], $query->toQueryParams());
     }
 
     public function testEmptyStringsAreSkipped(): void
     {
-        $params = (new AuditEventQuery(resourceType: '', action: '', cursor: ''))->toQueryParams('getnative');
+        $params = (new AuditEventQuery(resourceType: '', action: '', cursor: ''))->toQueryParams();
 
-        self::assertSame(['service' => 'getnative'], $params);
+        self::assertSame([], $params);
     }
 
     public function testWithCursorKeepsFilters(): void
@@ -101,7 +93,7 @@ final class AuditEventQueryTest extends TestCase
 
     public function testBoundaryPageSizesAreAccepted(): void
     {
-        self::assertSame('1', (new AuditEventQuery(pageSize: 1))->toQueryParams('s')['page_size']);
-        self::assertSame('1000', (new AuditEventQuery(pageSize: 1000))->toQueryParams('s')['page_size']);
+        self::assertSame('1', (new AuditEventQuery(pageSize: 1))->toQueryParams()['page_size']);
+        self::assertSame('1000', (new AuditEventQuery(pageSize: 1000))->toQueryParams()['page_size']);
     }
 }

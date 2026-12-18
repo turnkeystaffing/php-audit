@@ -27,7 +27,7 @@ final class AuditQueryClientTest extends TestCase
     {
         $http = HttpScenario::of(self::ok());
 
-        $http->queryClient()->queryEvents(new AuditEventQuery(
+        $http->queryClient()->getEvents(new AuditEventQuery(
             resourceType: 'contractor',
             outcome: Outcome::Success,
             endDate: new \DateTimeImmutable('2026-12-15T23:59:59+02:00'),
@@ -41,11 +41,11 @@ final class AuditQueryClientTest extends TestCase
         self::assertSame('https://audit.example.com/api/v1/events', $parts['scheme'] . '://' . $parts['host'] . $parts['path']);
         parse_str($parts['query'] ?? '', $query);
         self::assertSame([
-            'service' => 'getnative',
             'resource' => 'contractor',
             'outcome' => 'success',
             'end_date' => '2026-12-15T21:59:59.000000Z',
             'page_size' => '2',
+            'service' => 'getnative',
         ], $query);
         self::assertContains('Authorization: Bearer test-token', $request['headers']);
         self::assertContains('Accept: application/json', $request['headers']);
@@ -53,9 +53,19 @@ final class AuditQueryClientTest extends TestCase
         self::assertEquals(10.0, $request['options']['timeout']);
     }
 
+    public function testServiceFromConfigIsAlwaysSent(): void
+    {
+        $http = HttpScenario::of(self::ok());
+
+        $http->queryClient()->getEvents(new AuditEventQuery());
+
+        parse_str(parse_url($http->requests[0]['url'], PHP_URL_QUERY) ?: '', $query);
+        self::assertSame(['service' => 'getnative'], $query);
+    }
+
     public function testParsesResponseIntoCollection(): void
     {
-        $collection = HttpScenario::of(self::ok())->queryClient()->queryEvents();
+        $collection = HttpScenario::of(self::ok())->queryClient()->getEvents();
 
         self::assertCount(2, $collection);
         self::assertSame(1234, $collection->totalCount);
@@ -74,7 +84,7 @@ final class AuditQueryClientTest extends TestCase
         $logger = new RecordingLogger();
 
         try {
-            $http->queryClient(logger: $logger)->queryEvents();
+            $http->queryClient(logger: $logger)->getEvents();
             self::fail('expected AuditQueryException');
         } catch (AuditQueryException $e) {
             self::assertSame(400, $e->httpStatus);
@@ -93,7 +103,7 @@ final class AuditQueryClientTest extends TestCase
         $http = HttpScenario::of(HttpScenario::status(403));
 
         try {
-            $http->queryClient()->queryEvents();
+            $http->queryClient()->getEvents();
             self::fail('expected AuditQueryException');
         } catch (AuditQueryException $e) {
             self::assertTrue($e->isAuthError());
@@ -106,7 +116,7 @@ final class AuditQueryClientTest extends TestCase
         $http = HttpScenario::of(HttpScenario::status(503), self::ok());
 
         try {
-            $http->queryClient()->queryEvents();
+            $http->queryClient()->getEvents();
             self::fail('expected AuditQueryException');
         } catch (AuditQueryException $e) {
             self::assertSame(503, $e->httpStatus);
@@ -121,7 +131,7 @@ final class AuditQueryClientTest extends TestCase
         $http = HttpScenario::of(new MockResponse('', ['error' => 'connection refused']), self::ok());
 
         try {
-            $http->queryClient()->queryEvents();
+            $http->queryClient()->getEvents();
             self::fail('expected AuditQueryException');
         } catch (AuditQueryException $e) {
             self::assertNull($e->httpStatus);
@@ -138,7 +148,7 @@ final class AuditQueryClientTest extends TestCase
         $this->expectException(AuditQueryException::class);
         $this->expectExceptionMessage('invalid response');
 
-        $http->queryClient()->queryEvents();
+        $http->queryClient()->getEvents();
     }
 
     public function testTokenFailureSkipsRequest(): void
@@ -146,7 +156,7 @@ final class AuditQueryClientTest extends TestCase
         $http = HttpScenario::of(self::ok());
 
         try {
-            $http->queryClient(FixedTokenProvider::failing(new \RuntimeException('auth down')))->queryEvents();
+            $http->queryClient(FixedTokenProvider::failing(new \RuntimeException('auth down')))->getEvents();
             self::fail('expected AuditQueryException');
         } catch (AuditQueryException $e) {
             self::assertStringContainsString('token error: auth down', $e->getMessage());
