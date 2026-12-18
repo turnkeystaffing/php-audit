@@ -21,8 +21,6 @@ use Turnkey\AuditClient\Exception\InvalidAuditEventException;
  */
 final class AuditEvent
 {
-    private const string NIL_UUID = '00000000-0000-0000-0000-000000000000';
-
     /**
      * Application-specific context ("metadata" in the wire format).
      *
@@ -104,7 +102,7 @@ final class AuditEvent
             throw new InvalidAuditEventException(sprintf('invalid IP address: %s', $this->ipAddress));
         }
 
-        if ($this->requestId instanceof NilUuid || $this->requestId->toRfc4122() === self::NIL_UUID) {
+        if ($this->requestId->equals(new NilUuid())) {
             throw new InvalidAuditEventException('audit event request ID is required');
         }
     }

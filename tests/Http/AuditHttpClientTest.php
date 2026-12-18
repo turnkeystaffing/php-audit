@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Turnkey\AuditClient\Tests\Http;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Uid\NilUuid;
@@ -59,7 +60,15 @@ final class AuditHttpClientTest extends TestCase
         );
     }
 
-    public function testSingleEventWithNilRequestIdSendsNoHeader(): void
+    /** @return iterable<string, array{Uuid}> */
+    public static function nilRequestIds(): iterable
+    {
+        yield 'NilUuid' => [new NilUuid()];
+        yield 'nil parsed from string' => [Uuid::fromString('00000000-0000-0000-0000-000000000000')];
+    }
+
+    #[DataProvider('nilRequestIds')]
+    public function testSingleEventWithNilRequestIdSendsNoHeader(Uuid $nil): void
     {
         $http = HttpScenario::of(HttpScenario::acceptAll());
         $event = new AuditEvent(
@@ -67,7 +76,7 @@ final class AuditHttpClientTest extends TestCase
             action: 'login_success',
             outcome: Outcome::Success,
             timestamp: Time::now(),
-            requestId: new NilUuid(),
+            requestId: $nil,
             resourceType: 'session',
         );
 

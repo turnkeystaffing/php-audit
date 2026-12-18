@@ -39,7 +39,6 @@ final readonly class AuditHttpClient
     private const int MAX_RESPONSE_BYTES = 1_048_576;
     private const int MAX_BACKOFF_MS = 5000;
     private const float HEALTH_TIMEOUT_SECONDS = 5.0;
-    private const string NIL_UUID = '00000000-0000-0000-0000-000000000000';
 
     /** @var \Closure(int): void */
     private \Closure $sleep;
@@ -295,7 +294,7 @@ final readonly class AuditHttpClient
     private static function requestIdHeader(FinalAuditEvent $final): array
     {
         $requestId = $final->event->requestId;
-        if ($requestId instanceof NilUuid || $requestId->toRfc4122() === self::NIL_UUID) {
+        if ($requestId->equals(new NilUuid())) {
             return [];
         }
 
