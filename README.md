@@ -42,6 +42,7 @@ Retries apply to network errors, 5xx and 429 (`Retry-After` honoured, capped at 
 | `Replay\FileReplayer` | Delivers JSONL files of closed periods to the audit service |
 | `Enricher\EnricherInterface` | Adds context to events inside `log()` |
 | `AuditClientFactory`, `Config\AuditClientConfig` | Wiring and configuration |
+| `Http\AuditQueryClient`, `Query\AuditEventQuery`, `Query\AuditEventCollection` | Reading events: `GET /api/v1/events` with filters and cursor paging |
 | `Symfony\AuditFlushSubscriber` | Flushes on `kernel.terminate`, `console.terminate/error`, Messenger worker events |
 | `Symfony\RequestEventFactory` | Builder pre-filled with IP, User-Agent, `X-Request-ID` and the `audit_user_id` request attribute |
 
@@ -78,7 +79,8 @@ services:
               file_directory: '%kernel.project_dir%/var/audit'
               # optional: batch_size, file_rotation (daily|hourly), http_timeout, http_max_retries,
               # critical_timeout, critical_max_retries, queue_key, queue_max_size, queue_ttl,
-              # consumer_batch_size, replay_batch_size, replay_min_file_age, enricher_budget_ms
+              # consumer_batch_size, replay_batch_size, replay_min_file_age, enricher_budget_ms,
+              # query_timeout
 
     Turnkey\AuditClient\AuditClientFactory:
         autowire: true          # $config (AuditClientConfig) and $logger (LoggerInterface) by type
@@ -97,6 +99,9 @@ services:
 
     Turnkey\AuditClient\Replay\FileReplayer:
         factory: ['@Turnkey\AuditClient\AuditClientFactory', 'createFileReplayer']
+
+    Turnkey\AuditClient\Http\AuditQueryClient:
+        factory: ['@Turnkey\AuditClient\AuditClientFactory', 'createQueryClient']
 
     Turnkey\AuditClient\Symfony\AuditFlushSubscriber:
         autowire: true
@@ -180,6 +185,38 @@ This library only provides services `RedisQueueConsumer`, `FileReplayer` and you
 
 **FileReplayer** only touches files of closed periods (not today's/this hour's file, and not files modified within `replay_min_file_age` seconds). A file is claimed by `flock` + rename to `*.replaying`, progress is saved in `*.replaying.offset` after every delivered batch, and the file is deleted when complete — an interrupted replay resumes without re-sending delivered batches. Only one replayer runs at a time (`.replay.lock`).
 
+### 6. Reading events
+
+`AuditQueryClient::getEvents()` calls `GET /api/v1/events` and returns one page as an `AuditEventCollection` of `AuditEvent` objects (newest first). The OAuth client needs the `aud:logs:read` scope. The `enabled` flag does not affect reading.
+
+```php
+use Turnkey\AuditClient\Query\AuditEventQuery;
+
+$query = new AuditEventQuery(
+    resourceType: 'contractor',                                  // "resource"
+    action: 'delete',
+    startDate: new \DateTimeImmutable('2026-12-01 00:00:00'),
+    endDate: new \DateTimeImmutable('2026-12-15 23:59:59'),      // inclusive, compared with the full timestamp
+    pageSize: 50,                                                // 1..1000, service default 100
+);                                                               // also: actor, outcome, clientId, cursor
+
+$page = $queryClient->getEvents($query);
+foreach ($page as $event) {
+    $event->resourceType; $event->resourceId; $event->action; $event->timestamp; $event->contextData; // "metadata"
+}
+
+if ($page->nextCursor !== null) {
+    $next = $queryClient->getEvents($query->withCursor($page->nextCursor));
+}
+```
+
+- Every request is filtered by the configured `service_name`; it is not part of `AuditEventQuery` and cannot be changed per query.
+- Without dates the service searches the **current month only**; about 13 months are searchable, older events are archived.
+- Paging is forward-only (`nextCursor`); keep a stack of cursors for "previous". `hasMore` may be true with an empty next page when the total is a multiple of the page size. `totalCount` counts all matching events.
+- `contextData` is the stored `metadata`: the context the producer sent plus `service`, `client_uuid` and `authenticated_user_id` added by the service.
+- There is no `resource_id` filter in the audit service yet.
+- No retries: any failure throws `AuditQueryException` (`httpStatus`, `errorCode`/`errorDescription` from the service body, `isClientError()`, `isAuthError()`). Invalid filters throw `\InvalidArgumentException` before the request.
+
 ## Storage formats
 
 - **Redis** — list `{prefix}audit:fallback:queue` (default max 10 000 items, TTL 7 days refreshed on every write). Items and file lines are JSON `FinalAuditEvent` in the same format as Go `json.Marshal(FinalAuditEvent)`:
@@ -193,9 +230,9 @@ This library only provides services `RedisQueueConsumer`, `FileReplayer` and you
 
 - **Files** — `{file_directory}/audit-YYYY-MM-DD.jsonl` (or `-HH` with hourly rotation), directory `0700`, files `0600`. Each batch is written under `flock`, so all PHP-FPM workers can share one directory. In Kubernetes use a persistent volume shared with the replay process.
 
-- **HTTP** — the wire event is `{event_id, service, action, actor, resource{type,id}, outcome, timestamp, metadata?, failure_reason?}`. As in Go, `ip_address`, `user_agent`, `request_id` and enrichment metadata are not part of the wire format.
-  - **One event** (every critical event, and any flush/replay/consume batch that holds a single event) — `POST /api/v1/events` with the bare event as the body (single-event rate limit). Re-sending an event ID the service has already accepted returns 202 with that ID in `event_ids`, so a resend counts as delivered. A validation failure (400 with `errors`) is reported as a rejection carrying the service's reason: `logCritical()` throws `CriticalAuditException::rejected()` (no HTTP status, no previous exception), async paths drop the event with an error log.
-  - **Several events** — `POST /api/v1/events/batch` with `{"events":[...]}`. Known limitation: the batch endpoint silently skips duplicates (they appear in neither `event_ids` nor `errors`). Async paths only look at `errors`, so a duplicate counts as delivered there; critical delivery never uses the batch endpoint.
+- **HTTP** — the wire event is `{event_id, service, action, actor, resource{type,id}, outcome, timestamp, metadata?, failure_reason?}`. As in Go, `ip_address`, `user_agent`, `request_id` and enrichment metadata are not part of the wire format. The request ID of a single event is sent as the `X-Request-ID` header instead (see below).
+  - **One event** (every critical event, and any flush/replay/consume batch that holds a single event) — `POST /api/v1/events` with the bare event as the body (single-event rate limit). The event's request ID is sent as the `X-Request-ID` header (the same on every retry), so the service stores it in its `request_id` column. Re-sending an event ID the service has already accepted returns 202 with that ID in `event_ids`, so a resend counts as delivered. A validation failure (400 with `errors`) is reported as a rejection carrying the service's reason: `logCritical()` throws `CriticalAuditException::rejected()` (no HTTP status, no previous exception), async paths drop the event with an error log.
+  - **Several events** — `POST /api/v1/events/batch` with `{"events":[...]}`. No `X-Request-ID` header (one header cannot describe events with different request IDs), so the service generates `request_id` for these events; our request ID reaches the service only if it is in the context (`metadata.request_id`). Known limitation: the batch endpoint silently skips duplicates (they appear in neither `event_ids` nor `errors`). Async paths only look at `errors`, so a duplicate counts as delivered there; critical delivery never uses the batch endpoint.
   - The Go client always uses the batch endpoint.
 
 ## Operational notes

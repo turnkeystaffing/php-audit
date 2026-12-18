@@ -25,7 +25,12 @@ final readonly class AuditClientConfig
         RedisQueueConfig|null $redisQueue = null,
         QueueConsumerConfig|null $consumer = null,
         FileReplayConfig|null $replay = null,
+        public float $queryTimeout = 10.0,
     ) {
+        if ($queryTimeout <= 0) {
+            throw new \InvalidArgumentException('audit: query timeout must be positive');
+        }
+
         $this->audit = $audit ?? new AuditConfig();
         $this->batchProfile = $batchProfile ?? HttpDeliveryProfile::batch();
         $this->criticalProfile = $criticalProfile ?? HttpDeliveryProfile::critical();
@@ -48,6 +53,7 @@ final readonly class AuditClientConfig
      *         'critical_timeout' => 3.0, 'critical_max_retries' => 2,
      *         'queue_key' => 'audit:fallback:queue', 'queue_max_size' => 10000, 'queue_ttl' => 604800,
      *         'consumer_batch_size' => 100, 'replay_batch_size' => 100,
+     *         'query_timeout' => 10.0,                     // AuditQueryClient (GET /api/v1/events)
      *     ]);
      *
      * @param array<string, mixed> $c
@@ -91,6 +97,7 @@ final readonly class AuditClientConfig
                 batchSize: $int('replay_batch_size', 100),
                 minFileAgeSeconds: $int('replay_min_file_age', 60),
             ),
+            queryTimeout: $float('query_timeout', 10.0),
         );
     }
 }

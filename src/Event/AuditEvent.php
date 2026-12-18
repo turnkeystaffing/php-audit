@@ -14,6 +14,10 @@ use Turnkey\AuditClient\Exception\InvalidAuditEventException;
  * Core fields are readonly, so enrichers cannot mutate the event identity
  * (the Go version enforces this at runtime). Enrichers may only add new keys
  * to the context via addContext(). Construct via EventBuilder.
+ *
+ * Events read back from the audit service (Http\AuditQueryClient) are AuditEvent objects
+ * too: there contextData is the service's "metadata", which additionally holds the keys the
+ * service adds on ingestion (service, client_uuid, authenticated_user_id).
  */
 final class AuditEvent
 {
