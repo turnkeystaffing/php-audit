@@ -6,6 +6,7 @@ namespace Turnkey\AuditClient\Tests\Http;
 
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\Uid\Uuid;
 use Turnkey\AuditClient\Event\Outcome;
 use Turnkey\AuditClient\Exception\AuditQueryException;
 use Turnkey\AuditClient\Query\AuditEventQuery;
@@ -61,6 +62,25 @@ final class AuditQueryClientTest extends TestCase
 
         parse_str(parse_url($http->requests[0]['url'], PHP_URL_QUERY) ?: '', $query);
         self::assertSame(['service' => 'getnative'], $query);
+    }
+
+    public function testSendsRequestIdAndResourceIdFilters(): void
+    {
+        $http = HttpScenario::of(self::ok());
+
+        $http->queryClient()->getEvents(new AuditEventQuery(
+            resourceType: 'contractor_location',
+            resourceId: Uuid::fromString('0192c4b7-5d6e-7f80-a1b2-c3d4e5f60718'),
+            requestId: Uuid::fromString('0193f2a1-7c4d-7000-8000-1a2b3c4d5e6f'),
+        ));
+
+        parse_str(parse_url($http->requests[0]['url'], PHP_URL_QUERY) ?: '', $query);
+        self::assertSame([
+            'resource' => 'contractor_location',
+            'resource_id' => '0192c4b7-5d6e-7f80-a1b2-c3d4e5f60718',
+            'request_id' => '0193f2a1-7c4d-7000-8000-1a2b3c4d5e6f',
+            'service' => 'getnative',
+        ], $query);
     }
 
     public function testParsesResponseIntoCollection(): void

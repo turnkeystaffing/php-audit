@@ -15,7 +15,8 @@ use Turnkey\AuditClient\Support\Time;
  * configured service name (HttpConfig::serviceName), which never changes between queries.
  *
  * Audit service behaviour to keep in mind:
- *  - without startDate and endDate the service searches the current month only;
+ *  - without startDate and endDate the service searches the current month only, unless
+ *    requestId or resourceId is set: then every stored month is searched;
  *  - both bounds are inclusive and compared with the full timestamp, so for "the whole day"
  *    pass e.g. 2026-12-15 23:59:59 as endDate;
  *  - only roughly the last 13 months are searchable, older events are archived;
@@ -28,8 +29,10 @@ final readonly class AuditEventQuery
 
     /**
      * @param string|null                  $resourceType sent as "resource"
+     * @param Uuid|null                    $resourceId   sent as "resource_id"; only together with resourceType
      * @param Uuid|null                    $actor        user ID of the actor
      * @param Uuid|null                    $clientId     OAuth client that delivered the event
+     * @param Uuid|null                    $requestId    request ID shared by all events of one request chain
      * @param int|null                     $pageSize     1..1000; null: service default (100)
      * @param string|null                  $cursor       nextCursor of the previous page
      *
@@ -37,10 +40,12 @@ final readonly class AuditEventQuery
      */
     public function __construct(
         public string|null $resourceType = null,
+        public Uuid|null $resourceId = null,
         public string|null $action = null,
         public Uuid|null $actor = null,
         public Outcome|null $outcome = null,
         public Uuid|null $clientId = null,
+        public Uuid|null $requestId = null,
         public \DateTimeInterface|null $startDate = null,
         public \DateTimeInterface|null $endDate = null,
         public int|null $pageSize = null,
@@ -48,6 +53,10 @@ final readonly class AuditEventQuery
     ) {
         self::assertString('resource type', $resourceType);
         self::assertString('action', $action);
+
+        if ($resourceId !== null && ($resourceType === null || $resourceType === '')) {
+            throw new \InvalidArgumentException('audit query: resource ID requires resource type');
+        }
 
         if ($pageSize !== null && ($pageSize < 1 || $pageSize > self::MAX_PAGE_SIZE)) {
             throw new \InvalidArgumentException(
@@ -67,10 +76,12 @@ final readonly class AuditEventQuery
     {
         return new self(
             $this->resourceType,
+            $this->resourceId,
             $this->action,
             $this->actor,
             $this->outcome,
             $this->clientId,
+            $this->requestId,
             $this->startDate,
             $this->endDate,
             $this->pageSize,
@@ -87,10 +98,12 @@ final readonly class AuditEventQuery
     {
         $params = [
             'resource' => $this->resourceType,
+            'resource_id' => $this->resourceId?->toRfc4122(),
             'action' => $this->action,
             'actor' => $this->actor?->toRfc4122(),
             'outcome' => $this->outcome?->value,
             'client_id' => $this->clientId?->toRfc4122(),
+            'request_id' => $this->requestId?->toRfc4122(),
             'start_date' => $this->startDate !== null ? Time::format(\DateTimeImmutable::createFromInterface($this->startDate)) : null,
             'end_date' => $this->endDate !== null ? Time::format(\DateTimeImmutable::createFromInterface($this->endDate)) : null,
             'page_size' => $this->pageSize !== null ? (string) $this->pageSize : null,

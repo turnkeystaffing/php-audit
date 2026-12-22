@@ -198,7 +198,7 @@ $query = new AuditEventQuery(
     startDate: new \DateTimeImmutable('2026-12-01 00:00:00'),
     endDate: new \DateTimeImmutable('2026-12-15 23:59:59'),      // inclusive, compared with the full timestamp
     pageSize: 50,                                                // 1..1000, service default 100
-);                                                               // also: actor, outcome, clientId, cursor
+);                                                               // also: resourceId, requestId, actor, outcome, clientId, cursor
 
 $page = $queryClient->getEvents($query);
 foreach ($page as $event) {
@@ -208,13 +208,19 @@ foreach ($page as $event) {
 if ($page->nextCursor !== null) {
     $next = $queryClient->getEvents($query->withCursor($page->nextCursor));
 }
+
+// every event of one request chain (of this service), all months
+$chain = $queryClient->getEvents(new AuditEventQuery(requestId: $requestId));
+
+// history of one resource, all months
+$history = $queryClient->getEvents(new AuditEventQuery(resourceType: 'contractor', resourceId: $contractorId));
 ```
 
 - Every request is filtered by the configured `service_name`; it is not part of `AuditEventQuery` and cannot be changed per query.
-- Without dates the service searches the **current month only**; about 13 months are searchable, older events are archived.
+- Without dates the service searches the **current month only** — except when `requestId` or `resourceId` is set: then every stored month is searched. About 13 months are searchable, older events are archived.
+- `resourceId` only together with `resourceType` (otherwise `\InvalidArgumentException`). `requestId` and `resourceId` are `Uuid`s, sent in the canonical lowercase RFC 4122 form the service requires.
 - Paging is forward-only (`nextCursor`); keep a stack of cursors for "previous". `hasMore` may be true with an empty next page when the total is a multiple of the page size. `totalCount` counts all matching events.
 - `contextData` is the stored `metadata`: the context the producer sent plus `service`, `client_uuid` and `authenticated_user_id` added by the service.
-- There is no `resource_id` filter in the audit service yet.
 - No retries: any failure throws `AuditQueryException` (`httpStatus`, `errorCode`/`errorDescription` from the service body, `isClientError()`, `isAuthError()`). Invalid filters throw `\InvalidArgumentException` before the request.
 
 ## Storage formats
