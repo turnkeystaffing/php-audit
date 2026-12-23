@@ -8,6 +8,7 @@ use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Turnkey\AuditClient\Config\HttpConfig;
 use Turnkey\AuditClient\Http\AuditHttpClient;
+use Turnkey\AuditClient\Http\AuditQueryClient;
 
 /**
  * Scripted audit service: responses are served in order (the last one repeats) and requests are recorded.
@@ -142,6 +143,16 @@ final class HttpScenario
     public static function networkError(): MockResponse
     {
         return new MockResponse('', ['error' => 'Could not resolve host']);
+    }
+
+    public function queryClient(FixedTokenProvider|null $tokens = null, RecordingLogger|null $logger = null): AuditQueryClient
+    {
+        return new AuditQueryClient(
+            new HttpConfig(self::BASE_URL, 'getnative'),
+            $tokens ?? new FixedTokenProvider(),
+            $this->client,
+            $logger ?? new RecordingLogger(),
+        );
     }
 
     public function auditClient(FixedTokenProvider|null $tokens = null, RecordingLogger|null $logger = null, string $baseUrl = self::BASE_URL): AuditHttpClient

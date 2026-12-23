@@ -4,14 +4,21 @@ declare(strict_types=1);
 
 namespace Turnkey\AuditClient\Tests\Http;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\Uid\NilUuid;
+use Symfony\Component\Uid\Uuid;
 use Turnkey\AuditClient\Config\HttpConfig;
 use Turnkey\AuditClient\Config\HttpDeliveryProfile;
+use Turnkey\AuditClient\Event\AuditEvent;
+use Turnkey\AuditClient\Event\FinalAuditEvent;
+use Turnkey\AuditClient\Event\Outcome;
 use Turnkey\AuditClient\Exception\DeliveryException;
 use Turnkey\AuditClient\Tests\Support\Events;
 use Turnkey\AuditClient\Tests\Support\FixedTokenProvider;
 use Turnkey\AuditClient\Tests\Support\HttpScenario;
+use Turnkey\AuditClient\Support\Time;
 use Turnkey\AuditClient\Tests\Support\RecordingLogger;
 
 final class AuditHttpClientTest extends TestCase
@@ -36,6 +43,61 @@ final class AuditHttpClientTest extends TestCase
         self::assertTrue($result->isAccepted($events[0]->id()));
         self::assertTrue($result->isAccepted($events[1]->id()));
         self::assertFalse($result->hasRejections());
+        self::assertNull(self::requestIdHeaderOf($request['headers']));
+    }
+
+    public function testSingleEventSendsRequestIdHeader(): void
+    {
+        $http = HttpScenario::of(HttpScenario::acceptAll());
+        $events = Events::finals(1);
+
+        $http->auditClient()->send($events, HttpDeliveryProfile::batch());
+
+        self::assertCount(1, $http->requests);
+        self::assertSame(
+            $events[0]->event->requestId->toRfc4122(),
+            self::requestIdHeaderOf($http->requests[0]['headers']),
+        );
+    }
+
+    /** @return iterable<string, array{Uuid}> */
+    public static function nilRequestIds(): iterable
+    {
+        yield 'NilUuid' => [new NilUuid()];
+        yield 'nil parsed from string' => [Uuid::fromString('00000000-0000-0000-0000-000000000000')];
+    }
+
+    #[DataProvider('nilRequestIds')]
+    public function testSingleEventWithNilRequestIdSendsNoHeader(Uuid $nil): void
+    {
+        $http = HttpScenario::of(HttpScenario::acceptAll());
+        $event = new AuditEvent(
+            id: Uuid::v7(),
+            action: 'login_success',
+            outcome: Outcome::Success,
+            timestamp: Time::now(),
+            requestId: $nil,
+            resourceType: 'session',
+        );
+
+        $http->auditClient()->send([new FinalAuditEvent($event, [], Time::now())], HttpDeliveryProfile::critical());
+
+        self::assertCount(1, $http->requests);
+        self::assertNull(self::requestIdHeaderOf($http->requests[0]['headers']));
+    }
+
+    /**
+     * @param list<string> $headers recorded "Name: value" lines
+     */
+    private static function requestIdHeaderOf(array $headers): string|null
+    {
+        foreach ($headers as $header) {
+            if (stripos($header, 'x-request-id:') === 0) {
+                return trim(substr($header, strlen('x-request-id:')));
+            }
+        }
+
+        return null;
     }
 
     public function testSingleEventPostsToEventsEndpointWithoutWrapper(): void
@@ -158,6 +220,10 @@ final class AuditHttpClientTest extends TestCase
         self::assertSame([100, 1000], $http->sleeps);
         self::assertSame(3, $tokens->calls);
         self::assertContains('Authorization: Bearer third', $http->requests[2]['headers']);
+        $requestId = $events[0]->event->requestId->toRfc4122();
+        foreach ($http->requests as $request) {
+            self::assertSame($requestId, self::requestIdHeaderOf($request['headers']));
+        }
     }
 
     public function testEmptyBatchSendsNothing(): void

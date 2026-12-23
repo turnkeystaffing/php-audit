@@ -13,6 +13,8 @@ use Turnkey\AuditClient\Support\Time;
  *
  * Like the Go client, ip_address, user_agent, request_id and enrichment
  * metadata are not part of the wire format.
+ * For a single event the request ID travels as the X-Request-ID header instead (set by AuditHttpClient);
+ * For a batch there is no header and the service generates request_id.
  *
  * @internal
  */

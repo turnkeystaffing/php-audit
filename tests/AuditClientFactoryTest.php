@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Turnkey\AuditClient\Tests;
 
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Turnkey\AuditClient\AuditClientFactory;
 use Turnkey\AuditClient\AuditRouter;
 use Turnkey\AuditClient\Config\AuditClientConfig;
@@ -65,6 +66,28 @@ final class AuditClientFactoryTest extends TestCase
         self::assertSame(50, $config->audit->batchSize);
         self::assertEquals(5.0, $config->criticalProfile->timeoutSeconds);
         self::assertSame('hourly', $config->file->rotation);
+    }
+
+    public function testQueryTimeoutConfig(): void
+    {
+        $base = ['base_url' => 'https://audit.example.com', 'service_name' => 'getnative', 'file_directory' => $this->dir->path];
+
+        self::assertEquals(10.0, AuditClientConfig::fromArray($base)->queryTimeout);
+        self::assertEquals(3.5, AuditClientConfig::fromArray($base + ['query_timeout' => '3.5'])->queryTimeout);
+    }
+
+    public function testQueryClientWorksWhenAuditIsDisabled(): void
+    {
+        $http = HttpScenario::of(new MockResponse(
+            '{"events":[],"total_count":0,"page_size":100,"has_more":false,"next_cursor":null}',
+            ['http_code' => 200],
+        ));
+
+        $collection = $this->factory(['enabled' => false, 'query_timeout' => 4], $http)->createQueryClient()->getEvents();
+
+        self::assertTrue($collection->isEmpty());
+        self::assertCount(1, $http->requests);
+        self::assertEquals(4.0, $http->requests[0]['options']['timeout']);
     }
 
     public function testDisabledAuditReturnsNoop(): void
