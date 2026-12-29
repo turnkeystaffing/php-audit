@@ -92,7 +92,29 @@ final class AuditQueryClientTest extends TestCase
         self::assertSame(2, $collection->pageSize);
         self::assertTrue($collection->hasMore);
         self::assertNotNull($collection->nextCursor);
+        self::assertTrue($collection->hasPrevious());
+        self::assertSame('eyJ0IjoiMjAyNi0xMi0xNVQxMDo0MjoxN1oifQ==', $collection->previousCursor);
         self::assertSame('delete', $collection->items[0]->action);
+    }
+
+    public function testPreviousCursorIsSentAsCursor(): void
+    {
+        $http = HttpScenario::of(self::ok());
+        $client = $http->queryClient();
+        $query = new AuditEventQuery(resourceType: 'contractor', pageSize: 2);
+
+        $page = $client->getEvents($query);
+        self::assertNotNull($page->previousCursor);
+        $client->getEvents($query->withCursor($page->previousCursor));
+
+        self::assertCount(2, $http->requests);
+        parse_str(parse_url($http->requests[1]['url'], PHP_URL_QUERY) ?: '', $params);
+        self::assertSame([
+            'resource' => 'contractor',
+            'page_size' => '2',
+            'cursor' => 'eyJ0IjoiMjAyNi0xMi0xNVQxMDo0MjoxN1oifQ==',
+            'service' => 'getnative',
+        ], $params);
     }
 
     public function testBadRequestCarriesServiceError(): void

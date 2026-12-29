@@ -36,8 +36,8 @@ final readonly class AuditQueryClient
     }
 
     /**
-     * Returns one page of events, newest first. For the next page pass
-     * $query->withCursor($collection->nextCursor).
+     * Returns one page of events, newest first. Next page: $query->withCursor($collection->nextCursor);
+     * previous page: $query->withCursor($collection->previousCursor).
      *
      * @throws AuditQueryException
      */

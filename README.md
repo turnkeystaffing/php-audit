@@ -205,8 +205,11 @@ foreach ($page as $event) {
     $event->resourceType; $event->resourceId; $event->action; $event->timestamp; $event->contextData; // "metadata"
 }
 
-if ($page->nextCursor !== null) {
+if ($page->hasNext()) {
     $next = $queryClient->getEvents($query->withCursor($page->nextCursor));
+}
+if ($page->hasPrevious()) {
+    $prev = $queryClient->getEvents($query->withCursor($page->previousCursor));
 }
 
 // every event of one request chain (of this service), all months
@@ -219,7 +222,8 @@ $history = $queryClient->getEvents(new AuditEventQuery(resourceType: 'contractor
 - Every request is filtered by the configured `service_name`; it is not part of `AuditEventQuery` and cannot be changed per query.
 - Without dates the service searches the **current month only** — except when `requestId` or `resourceId` is set: then every stored month is searched. About 13 months are searchable, older events are archived.
 - `resourceId` only together with `resourceType` (otherwise `\InvalidArgumentException`). `requestId` and `resourceId` are `Uuid`s, sent in the canonical lowercase RFC 4122 form the service requires.
-- Paging is forward-only (`nextCursor`); keep a stack of cursors for "previous". `hasMore` may be true with an empty next page when the total is a multiple of the page size. `totalCount` counts all matching events.
+- Paging works both ways: `nextCursor` / `previousCursor` (both `null` when there is no such page; `previousCursor` is `null` on the first page and on an empty page), both passed through `withCursor()`. Every page is newest first, also one opened with `previousCursor`. `totalCount` counts all matching events.
+- A cursor only works with the filters of the search it came from, dates included (otherwise 400 `cursor: must be sent with the filters of the search it came from`): compute dates such as "now" once and send the same values with every page. `pageSize` may change between pages.
 - `contextData` is the stored `metadata`: the context the producer sent plus `service`, `client_uuid` and `authenticated_user_id` added by the service.
 - No retries: any failure throws `AuditQueryException` (`httpStatus`, `errorCode`/`errorDescription` from the service body, `isClientError()`, `isAuthError()`). Invalid filters throw `\InvalidArgumentException` before the request.
 

@@ -51,6 +51,7 @@ final class QueryEventMapper
         }
 
         $nextCursor = $data['next_cursor'] ?? null;
+        $previousCursor = $data['previous_cursor'] ?? null;
 
         return new AuditEventCollection(
             items: $items,
@@ -58,6 +59,7 @@ final class QueryEventMapper
             pageSize: is_int($data['page_size'] ?? null) ? $data['page_size'] : 100,
             hasMore: ($data['has_more'] ?? false) === true,
             nextCursor: is_string($nextCursor) && $nextCursor !== '' ? $nextCursor : null,
+            previousCursor: is_string($previousCursor) && $previousCursor !== '' ? $previousCursor : null,
         );
     }
 

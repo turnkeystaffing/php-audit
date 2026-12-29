@@ -14,13 +14,16 @@ use Turnkey\AuditClient\Event\AuditEvent;
 final readonly class AuditEventCollection implements \IteratorAggregate, \Countable
 {
     /**
-     * @param list<AuditEvent> $items      events of this page
-     * @param int              $totalCount events matching the filters across all pages
-     * @param int              $pageSize   page size applied by the service (limit)
-     * @param bool             $hasMore    the service reports a next page; it may turn out empty
-     *                                     when the total is an exact multiple of the page size
-     * @param string|null      $nextCursor pass to AuditEventQuery::withCursor() for the next page;
-     *                                     null when there is none
+     * Events are newest first, also on a page opened with previousCursor.
+     *
+     * @param list<AuditEvent> $items          events of this page
+     * @param int              $totalCount     events matching the filters across all pages
+     * @param int              $pageSize       page size applied by the service (limit)
+     * @param bool             $hasMore        a next page exists
+     * @param string|null      $nextCursor     pass to AuditEventQuery::withCursor() for the next page;
+     *                                         null when there is none
+     * @param string|null      $previousCursor pass to AuditEventQuery::withCursor() for the previous
+     *                                         page; null on the first page and on an empty page
      */
     public function __construct(
         public array $items = [],
@@ -28,7 +31,18 @@ final readonly class AuditEventCollection implements \IteratorAggregate, \Counta
         public int $pageSize = 100,
         public bool $hasMore = false,
         public string|null $nextCursor = null,
+        public string|null $previousCursor = null,
     ) {
+    }
+
+    public function hasNext(): bool
+    {
+        return $this->hasMore && $this->nextCursor !== null;
+    }
+
+    public function hasPrevious(): bool
+    {
+        return $this->previousCursor !== null;
     }
 
     /** @return \ArrayIterator<int, AuditEvent> */

@@ -27,6 +27,9 @@ final class QueryEventMapperTest extends TestCase
         self::assertSame(2, $collection->pageSize);
         self::assertTrue($collection->hasMore);
         self::assertSame('eyJ0IjoiMjAyNi0xMi0xNFQwODowMDowMFoifQ==', $collection->nextCursor);
+        self::assertSame('eyJ0IjoiMjAyNi0xMi0xNVQxMDo0MjoxN1oifQ==', $collection->previousCursor);
+        self::assertTrue($collection->hasNext());
+        self::assertTrue($collection->hasPrevious());
     }
 
     public function testFullEvent(): void
@@ -64,12 +67,24 @@ final class QueryEventMapperTest extends TestCase
     public function testLastPageHasNullCursor(): void
     {
         $collection = QueryEventMapper::toCollection([
-            'events' => [], 'total_count' => 0, 'page_size' => 100, 'has_more' => false, 'next_cursor' => null,
+            'events' => [], 'total_count' => 0, 'page_size' => 100, 'has_more' => false,
+            'next_cursor' => null, 'previous_cursor' => null,
         ]);
 
         self::assertTrue($collection->isEmpty());
         self::assertFalse($collection->hasMore);
         self::assertNull($collection->nextCursor);
+        self::assertNull($collection->previousCursor);
+        self::assertFalse($collection->hasNext());
+        self::assertFalse($collection->hasPrevious());
+    }
+
+    public function testEmptyPreviousCursorBecomesNull(): void
+    {
+        $data = self::fixture();
+        $data['previous_cursor'] = '';
+
+        self::assertNull(QueryEventMapper::toCollection($data)->previousCursor);
     }
 
     public function testUnknownOutcomeBecomesNull(): void
