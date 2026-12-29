@@ -20,7 +20,11 @@ use Turnkey\AuditClient\Support\Time;
  *  - both bounds are inclusive and compared with the full timestamp, so for "the whole day"
  *    pass e.g. 2026-12-15 23:59:59 as endDate;
  *  - only roughly the last 13 months are searchable, older events are archived;
- *  - results are always ordered newest first; paging is forward-only via the cursor.
+ *  - results are always ordered newest first; page forward with the collection's nextCursor
+ *    and back with its previousCursor, both through withCursor();
+ *  - a cursor only works with the filters of the search it came from, dates included (otherwise
+ *    400): compute dates such as "now" once and send the same values with every page;
+ *    pageSize may change between pages.
  */
 final readonly class AuditEventQuery
 {
@@ -34,7 +38,7 @@ final readonly class AuditEventQuery
      * @param Uuid|null                    $clientId     OAuth client that delivered the event
      * @param Uuid|null                    $requestId    request ID shared by all events of one request chain
      * @param int|null                     $pageSize     1..1000; null: service default (100)
-     * @param string|null                  $cursor       nextCursor of the previous page
+     * @param string|null                  $cursor       nextCursor or previousCursor of an earlier page of the same search
      *
      * @throws \InvalidArgumentException
      */
